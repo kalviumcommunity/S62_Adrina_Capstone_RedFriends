@@ -1,79 +1,70 @@
-const mongoose = require('mongoose');
 const BloodRequestModel = require('../model/BloodRequest');
+const AppError = require('../utils/AppError');
+const {
+    assertAllowedFields,
+    readBloodGroup,
+    readDate,
+    readPositiveInteger,
+    readString,
+} = require('../utils/validation');
 
-const getAllRequests=async (req, res) => {
-        try {
-            const requests = await BloodRequestModel.find().populate('requester', 'name email');
-            res.status(200).json(requests);
-        } catch (error) {
-            res.status(500).json({ message: error.message });
+const REQUEST_FIELDS = ['patientName', 'bloodGroup', 'units', 'hospital', 'city', 'date'];
+const UPDATE_FIELDS = [...REQUEST_FIELDS, 'status'];
+const STATUSES = ['Pending', 'Accepted', 'Completed'];
+const REQUEST_PROJECTION = 'patientName bloodGroup units hospital city date status requester createdAt updatedAt';
+
+const validateRequest = (body, { partial = false } = {}) => {
+    const request = {};
+    for (const field of ['patientName', 'hospital', 'city']) {
+        if (body[field] !== undefined || !partial) {
+            request[field] = readString(body[field], field, { required: !partial, max: field === 'patientName' ? 100 : 200 });
         }
-}
-
-const getRequestById=async (req, res) => {
-        const { id } = req.params;
-        try {
-            if (!mongoose.Types.ObjectId.isValid(id)) {
-                return res.status(400).send({ message: 'Send valid request ID' });
-            }
-
-            const request = await BloodRequestModel.findById(id).populate('requester', 'name email');
-
-            if (!request) return res.status(404).json({ message: 'Request not found' });
-
-            res.status(200).json(request);
-        } catch (error) {
-            res.status(500).json({ message: error.message });
-        }    
     }
+    if (body.bloodGroup !== undefined || !partial) request.bloodGroup = readBloodGroup(body.bloodGroup);
+    if (body.units !== undefined || !partial) {
+        request.units = readPositiveInteger(body.units, 'units', { required: !partial, max: 100 });
+    }
+    if (body.date !== undefined) request.date = readDate(body.date, 'date');
+    return request;
+};
+
+const getAllRequests = async (req, res) => {
+    const requests = await BloodRequestModel.find({ requester: req.user.id })
+        .select(REQUEST_PROJECTION)
+        .populate('requester', 'name');
+    return res.status(200).json(requests);
+};
+
+const getRequestById = async (req, res) => {
+    const request = await BloodRequestModel.findById(req.params.id)
+        .select(REQUEST_PROJECTION)
+        .populate('requester', 'name');
+    if (!request) throw new AppError(404, 'NOT_FOUND', 'Request not found');
+    return res.status(200).json(request);
+};
 
 const createBloodRequest = async (req, res) => {
-    try {
-        const { patientName, bloodGroup, units, hospital, city, status,requester } = req.body;
-        
-        // if (!mongoose.Types.ObjectId.isValid(requester)) {
-        //     return res.status(400).send({ message: 'Send valid requester ID' });
-        // }
-        // const requester=req.userId
-    
-        const newRequest = await BloodRequestModel.create({
-            patientName,
-            bloodGroup,
-            units,
-            hospital,
-            city,
-            requester,
-            status
-        });
-    
-        res.status(201).json(newRequest);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    assertAllowedFields(req.body, REQUEST_FIELDS);
+    const request = validateRequest(req.body);
+    const created = await BloodRequestModel.create({ ...request, requester: req.user.id });
+    return res.status(201).json(created);
 };
 
 const updateBloodRequest = async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { patientName, bloodGroup, units, hospital, city, status } = req.body;
-
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            return res.status(400).send({ message: 'Invalid blood request ID' });
+    assertAllowedFields(req.body, UPDATE_FIELDS);
+    const updates = validateRequest(req.body, { partial: true });
+    if (req.body.status !== undefined) {
+        if (!STATUSES.includes(req.body.status)) {
+            throw new AppError(400, 'VALIDATION_ERROR', 'Status must be Pending, Accepted, or Completed');
         }
-
-        const updatedRequest = await BloodRequestModel.findByIdAndUpdate(
-            id,
-            { patientName, bloodGroup, units, hospital, city, status },
-            { new: true }
-        );
-
-        if (!updatedRequest) return res.status(404).json({ message: 'Request not found' });
-
-        res.status(200).json(updatedRequest);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
+        updates.status = req.body.status;
     }
+
+    const request = await BloodRequestModel.findByIdAndUpdate(req.params.id, updates, {
+        new: true, runValidators: true, context: 'query',
+    }).select(REQUEST_PROJECTION);
+    if (!request) throw new AppError(404, 'NOT_FOUND', 'Request not found');
+    return res.status(200).json(request);
 };
 
-
-module.exports ={getAllRequests,getRequestById,createBloodRequest,updateBloodRequest};
+module.exports = { getAllRequests, getRequestById, createBloodRequest, updateBloodRequest };

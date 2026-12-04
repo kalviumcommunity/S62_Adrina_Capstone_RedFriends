@@ -1,9 +1,13 @@
 {
   "name": "backend",
   "version": "1.0.0",
-  "main": "index.js",
+  "main": "src/server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "node --test test/app.test.js test/config.test.js test/security.test.js",
+    "test:integration": "node --test integration/target.test.cjs integration/database.integration.test.cjs",
+    "test:integration:safety": "node --test integration/target.test.cjs"
   },
   "keywords": [],
   "author": "",
@@ -11,12 +15,19 @@
   "description": "",
   "dependencies": {
     "bcryptjs": "^3.0.2",
-    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.12.1",
     "nodemon": "^3.1.9"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
+  },
+  "overrides": {
+    "qs": "6.16.2"
   }
 }
