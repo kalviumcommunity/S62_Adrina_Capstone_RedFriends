@@ -5,19 +5,21 @@ meta {
 }
 
 post {
-  url: http://localhost:8000/api/requests/create-bloodReq
+  url: {{baseUrl}}/api/requests/create-bloodReq
   body: json
   auth: inherit
 }
 
 body:json {
-    { "patientName": "Asher",
-      "bloodGroup": "AB-",
-      "units": 1,
-      "hospital": "PRS Hospital, Trivandrumm",
-     "requester":"67ce70962a3caa9aa8a7ddbc",
-      "city": "Trivandrumm"
-    }
-  
-  
+  {
+    "patientName": "Local Test Patient",
+    "bloodGroup": "AB-",
+    "units": 1,
+    "hospital": "Local Test Hospital",
+    "city": "Local Test City"
+  }
+}
+
+headers {
+  Authorization: Bearer {{token}}
 }

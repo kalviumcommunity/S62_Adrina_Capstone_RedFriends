@@ -5,7 +5,11 @@ meta {
 }
 
 get {
-  url: http://localhost:5000/api/donors
-  body: json
+  url: {{baseUrl}}/api/donors
+  body: none
   auth: inherit
+}
+
+headers {
+  Authorization: Bearer {{token}}
 }
