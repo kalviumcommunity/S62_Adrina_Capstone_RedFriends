@@ -1,26 +1,36 @@
 const jwt = require('jsonwebtoken');
-if (process.env.NODE_ENV !== "PRODUCTION"){
-    require('dotenv').config({
-        path:"../config/.env"
-    })
-}
-const authMiddleware = (req, res, next) => {
-    const {token}= req.query;
-    // console.log(token);
-    if (!token) {
-        return res.status(401).json({ message: 'Access denied ' });
+const UserModel = require('../model/User');
+const AppError = require('../utils/AppError');
+const asyncHandler = require('../utils/asyncHandler');
+
+const authMiddleware = asyncHandler(async (req, res, next) => {
+    const authorization = req.get('authorization');
+    const match = authorization && authorization.match(/^Bearer ([^\s]+)$/i);
+    if (!match) {
+        return next(new AppError(401, 'UNAUTHENTICATED', 'A bearer access token is required'));
     }
 
+    let payload;
     try {
-
-        const verifyy = jwt.verify(token, process.env.JWT_SECRETKEY);
-        
-        req.user = verifyy;  
-        req.userId=verifyy.id;
-        next();
-    } catch (error) {
-        res.status(401).json({ message: 'Invalid token' });
+        payload = jwt.verify(match[1], req.app.locals.config.JWT_SECRETKEY, {
+            algorithms: ['HS256'],
+        });
+    } catch {
+        return next(new AppError(401, 'UNAUTHENTICATED', 'Access token is invalid or expired'));
     }
-};
+
+    if (!payload || typeof payload.userId !== 'string' ||
+        !/^[a-f\d]{24}$/i.test(payload.userId)) {
+        return next(new AppError(401, 'UNAUTHENTICATED', 'Access token identity is invalid'));
+    }
+
+    const user = await UserModel.findById(payload.userId).select('_id');
+    if (!user) {
+        return next(new AppError(401, 'UNAUTHENTICATED', 'Access token identity is invalid'));
+    }
+
+    req.user = { id: user._id.toString() };
+    return next();
+});
 
 module.exports = authMiddleware;

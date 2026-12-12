@@ -1,79 +1,63 @@
-const mongoose = require('mongoose');
 const CampaignModel = require('../model/Campaign');
+const AppError = require('../utils/AppError');
+const {
+    assertAllowedFields,
+    readDate,
+    readPositiveInteger,
+    readString,
+} = require('../utils/validation');
+
+const CREATE_FIELDS = ['title', 'date', 'location', 'description', 'number'];
+const CAMPAIGN_PROJECTION = 'title date location description number organizer createdAt updatedAt';
+
+const validateCampaign = (body, { partial = false } = {}) => {
+    const campaign = {};
+    for (const [field, max] of [['title', 120], ['location', 200], ['description', 2000]]) {
+        if (body[field] !== undefined || (!partial && field !== 'description')) {
+            campaign[field] = readString(body[field], field, {
+                required: !partial && field !== 'description',
+                ...(field === 'description' ? { min: 0 } : {}),
+                max,
+            });
+        }
+    }
+    if (body.date !== undefined || !partial) campaign.date = readDate(body.date, 'date', { required: !partial });
+    if (body.number !== undefined || !partial) {
+        campaign.number = readPositiveInteger(body.number, 'number', { required: !partial });
+    }
+    return campaign;
+};
 
 const getAllCampaigns = async (req, res) => {
-    try {
-        const campaigns = await CampaignModel.find().populate('organizer', 'name email');
-        res.status(200).json(campaigns);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
-}
+    const campaigns = await CampaignModel.find()
+        .select(CAMPAIGN_PROJECTION)
+        .populate('organizer', 'name');
+    return res.status(200).json(campaigns);
+};
 
-const getCampaignById=async (req, res) => {
-    const { id } = req.params;
-    try {
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            return res.status(400).send({ message: 'Send valid campaign ID' });
-        }
-
-        const campaign = await CampaignModel.findById(id).populate('organizer', 'name email');
-        
-        if (!campaign) return res.status(404).json({ message: 'Campaign not found' });
-
-        res.status(200).json(campaign);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
-}
-
+const getCampaignById = async (req, res) => {
+    const campaign = await CampaignModel.findById(req.params.id)
+        .select(CAMPAIGN_PROJECTION)
+        .populate('organizer', 'name');
+    if (!campaign) throw new AppError(404, 'NOT_FOUND', 'Campaign not found');
+    return res.status(200).json(campaign);
+};
 
 const createCampaign = async (req, res) => {
-    try {
-        const { title, date, location, organizer, description,number } = req.body;
-    
-        if (!mongoose.Types.ObjectId.isValid(organizer)) {
-            return res.status(400).send({ message: 'Send valid organizer ID' });
-        }
-    
-        const newCampaign = await CampaignModel.create({
-            title,
-            date,
-            location,
-            organizer,
-            description,
-            number
-        });
-    
-        res.status(201).json(newCampaign);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    assertAllowedFields(req.body, CREATE_FIELDS);
+    const campaign = validateCampaign(req.body);
+    const created = await CampaignModel.create({ ...campaign, organizer: req.user.id });
+    return res.status(201).json(created);
 };
 
 const updateCampaign = async (req, res) => {
-    try {
-        const { id } = req.params;
-        const { title, date, location, description, number } = req.body;
-
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            return res.status(400).send({ message: 'Invalid campaign ID' });
-        }
-
-        const updatedCampaign = await CampaignModel.findByIdAndUpdate(
-            id,
-            { title, date, location, description, number },
-            { new: true }
-        );
-
-        if (!updatedCampaign) return res.status(404).json({ message: 'Campaign not found' });
-
-        res.status(200).json(updatedCampaign);
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
+    assertAllowedFields(req.body, CREATE_FIELDS);
+    const updates = validateCampaign(req.body, { partial: true });
+    const campaign = await CampaignModel.findByIdAndUpdate(req.params.id, updates, {
+        new: true, runValidators: true, context: 'query',
+    }).select(CAMPAIGN_PROJECTION);
+    if (!campaign) throw new AppError(404, 'NOT_FOUND', 'Campaign not found');
+    return res.status(200).json(campaign);
 };
 
-
-module.exports = { getAllCampaigns, getCampaignById, createCampaign,updateCampaign };
-
+module.exports = { getAllCampaigns, getCampaignById, createCampaign, updateCampaign };

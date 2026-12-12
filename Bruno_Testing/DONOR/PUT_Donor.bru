@@ -5,7 +5,17 @@ meta {
 }
 
 put {
-  url: 
-  body: none
+  url: {{baseUrl}}/api/donors/update-donor/{{donorId}}
+  body: json
   auth: inherit
+}
+
+headers {
+  Authorization: Bearer {{token}}
+}
+
+body:json {
+  {
+    "availability": true
+  }
 }

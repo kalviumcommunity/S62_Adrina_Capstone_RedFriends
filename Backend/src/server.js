@@ -1,27 +1,52 @@
-const express = require('express');
-const mongoose = require('mongoose');
-const userRoutes = require('./routes/UserRoute');
-const donorRoutes = require('./routes/DonorRoute');
-const campaignRoutes = require('./routes/CampaignRoute');
-const bloodRequestRoutes = require('./routes/BloodRequestRoute');
-// const connectDB=require('./DB/database')
-require('dotenv').config();
-const app = express();
+const createApp = require('./app');
+const { validateConfig } = require('./config/config');
+const { connectDB, disconnectDB } = require('./DB/database');
 
-app.use(express.json());
+const startServer = async () => {
+    const config = validateConfig();
+    await connectDB(config.DB_URL);
 
-app.use('/api/users', userRoutes);
-app.use('/api/donors', donorRoutes);
-app.use('/api/campaigns', campaignRoutes);
-app.use('/api/requests', bloodRequestRoutes);
+    const app = createApp(config);
+    const server = await new Promise((resolve, reject) => {
+        const httpServer = app.listen(config.PORT);
+        httpServer.once('listening', () => resolve(httpServer));
+        httpServer.once('error', reject);
+    });
 
-// connectDB()
-// console.log(process.env.DB_URL)
- mongoose.connect(process.env.DB_URL)
-        .then(()=>console.log("Database connected"))
-        .catch((err)=>console.log("Error connecting",err))
+    console.info(`RedFriends API listening on port ${config.PORT}`);
+    let shuttingDown = false;
+    const shutdown = async (signal) => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.info(`Received ${signal}; shutting down`);
+        server.close(async () => {
+            try {
+                await disconnectDB();
+                process.exitCode = 0;
+            } catch {
+                console.error('Database shutdown failed');
+                process.exitCode = 1;
+            }
+        });
+    };
 
-const PORT=8000
-app.listen(PORT,async()=>{
-  console.log(`Server running on http://localhost:${PORT}`)
-})
+    process.once('SIGINT', () => shutdown('SIGINT'));
+    process.once('SIGTERM', () => shutdown('SIGTERM'));
+    return server;
+};
+
+if (require.main === module) {
+    startServer().catch(async (error) => {
+        console.error(error.code === 'EADDRINUSE'
+            ? 'Server startup failed: the configured port is already in use'
+            : 'Server startup failed; verify configuration and database availability');
+        try {
+            await disconnectDB();
+        } catch {
+            console.error('Database cleanup failed');
+        }
+        process.exitCode = 1;
+    });
+}
+
+module.exports = { startServer };

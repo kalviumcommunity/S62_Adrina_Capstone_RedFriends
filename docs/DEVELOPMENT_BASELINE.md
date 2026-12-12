@@ -1,97 +1,71 @@
 # RedFriends Development Baseline
 
-**Checked:** 2026-12-03
-**Safety:** No MongoDB connection, database write, dependency installation, Git history change, or application source change was performed.
+**Updated:** 2026-12-04 (Phase 1 final verification)
+**Database safety:** The owner reports the approved isolated Atlas integration suite passed. No connection to the original Capstone database was performed.
 
-## Repository state
+## Repository and environment
 
-- Current branch: `chore/project-audit` (**passed**).
-- Working tree before documentation: clean (**passed**).
-- `Backend/.env` is tracked despite the `Backend/.gitignore` `.env` pattern. The environment file was not opened; only the variable names were checked.
-- Tracked environment variable names: `DB_URL`, `JWT_SECRETKEY`. No values are included in this document.
-- No tracked `node_modules`, `dist`, `build`, `.pem`, or `.key` paths were found. Backend and frontend ignore rules cover `node_modules`; the frontend ignore rules cover `dist`. The backend ignore file contains only `node_modules` and `.env`; there is no root `.gitignore`.
-- No `node_modules` directory exists under either `Backend` or `Frontend`.
+- Branch: `fix/backend-foundation`.
+- `Backend/.env` was confirmed tracked without displaying its content, removed from the Git index with `git rm --cached -- Backend/.env`, and preserved locally. Root/backend ignore rules now cover environment files while allowing `.env.example`.
+- Required backend variable names: `DB_URL`, `JWT_SECRETKEY`. Optional names: `PORT`, `NODE_ENV`, `CORS_ORIGINS`. No credential values are documented.
+- The tracked env removal does not remove any historic copies. Rotate any credentials that may have been valid; no credentials were read, rotated, or used to connect.
+- `node_modules`, `dist`, `build`, `coverage`, and logs are ignored. Build output is generated locally by the frontend build and is not committed.
 
-## Runtime versions and compatibility
+## Runtime and dependencies
 
-| Check | Result |
+| Runtime/check | Result |
 |---|---|
-| `node --version` | `v25.2.1` (**passed**) |
-| First PowerShell `npm --version` invocation | **Unavailable:** PowerShell execution policy blocked loading `npm.ps1`; no package-manager command ran in that invocation. |
-| `npm.cmd --version` | `11.6.2` (**passed**) |
-| Vite engine requirement from the frontend lockfile | `^20.19.0 || >=22.12.0` |
-| Node compatibility with locked Vite | Node `v25.2.1` satisfies the declared Vite engine range (**passed**) |
+| Node used in this environment | `v25.2.1` |
+| npm used in this environment | `11.6.2` via `npm.cmd` |
+| Recommended project runtime | Node.js 24 LTS |
+| Node 24 compatibility | Every locked backend/frontend package with a declared `engines.node` range accepts Node `24.12.0`. The local execution environment is Node 25, not Node 24. |
 
-## Dependency information
+Both projects have npm v3 lockfiles. Final `npm ci` runs passed for both projects after dependency updates; neither install required regenerating a lockfile. Dependency ranges were not major-upgraded.
 
-Both projects have `package.json` and npm lockfiles (lockfile version 3). Dependencies are **not installed** in this checkout.
+- Backend retains Express 4, Mongoose 8, bcryptjs, jsonwebtoken, dotenv, cors, and nodemon. `cookie-parser` was removed because cookie authentication is not used. Helmet and express-rate-limit were added for the requested headers and rate limits. Supertest was added as a development-only HTTP test dependency. A `qs` override pins patched `qs@6.16.2`, compatible with the Express 4 dependency tree.
+- Frontend manifest remains React 19, Vite 7 (lockfile resolves `7.3.8`), and Tailwind CSS 4. Audit-compatible locked transitive updates were applied without changing declared dependency ranges.
+- Backend scripts: `npm.cmd start --prefix Backend`, `npm.cmd run dev --prefix Backend`, `npm.cmd test --prefix Backend`, `npm.cmd run test:integration:safety --prefix Backend`, and `npm.cmd run test:integration --prefix Backend` (the last requires explicit isolated test DB configuration).
+- Frontend scripts: `npm.cmd run dev --prefix Frontend`, `npm.cmd run lint --prefix Frontend`, `npm.cmd run build --prefix Frontend`, `npm.cmd run preview --prefix Frontend`.
 
-- **Backend:** Express `^4.21.2`, Mongoose `^8.12.1`, bcryptjs `^3.0.2`, jsonwebtoken `^9.0.3`, dotenv `^16.4.7`, cookie-parser `^1.4.7`, cors `^2.8.5`, nodemon `^3.1.9`.
-- **Frontend:** React/React DOM `^19.2.0`, Vite `^7.3.1`, Tailwind CSS and `@tailwindcss/vite` `^4.2.0`; ESLint `^9.39.1` and associated React plugins are development dependencies.
-- No dependency versions were upgraded or changed.
+## Configuration and safe local setup
 
-To install exactly from each lockfile when installation is approved:
+1. Copy `Backend/.env.example` to ignored `Backend/.env`.
+2. Set `DB_URL` only to a MongoDB instance explicitly confirmed as isolated development data. The old local value was not read or tested; do not assume it is safe.
+3. Generate a unique `JWT_SECRETKEY` of at least 32 characters. Do not use the example placeholder.
+4. Configure `PORT` and `NODE_ENV` as needed. Set `CORS_ORIGINS` to exact comma-separated frontend origins; production requires at least one.
+5. Run `npm.cmd ci --prefix Backend` and `npm.cmd ci --prefix Frontend`.
+6. Run backend tests and frontend lint/build. Start the server only after the database isolation check and secret configuration.
 
-```powershell
-npm.cmd ci --prefix Backend
-npm.cmd ci --prefix Frontend
-```
+No trust-proxy setting is enabled automatically. Document the actual trusted reverse-proxy topology before configuring it.
 
-## Existing commands
+## Commands and actual validation results
 
-### Backend
+| Command/check | Result |
+|---|---|
+| `node --version` | Passed: `v25.2.1`. |
+| `npm --version` | PowerShell invocation unavailable because execution policy blocked `npm.ps1`; `npm.cmd --version` passed with `11.6.2`. |
+| `npm.cmd ci --prefix Backend` | Passed against final lockfile (162 packages added; 0 vulnerabilities reported). |
+| `npm.cmd ci --prefix Frontend` | Passed against final lockfile (171 packages added; 0 vulnerabilities reported). |
+| Backend `npm audit` | Initially reported 8 advisories (including 2 critical); compatible dependency updates and a patched `qs` override yielded 0 reported vulnerabilities. |
+| Frontend `npm audit` | Initially reported 18 advisories (including 1 critical); semver-compatible lockfile fixes yielded 0 reported vulnerabilities. |
+| Backend tests (`npm.cmd test --prefix Backend`) | Agent rerun: passed, 21 tests, 0 failures, 0 skipped; exit 0. These use Mongoose stubs/test doubles and do not connect to MongoDB. |
+| Integration target guards (`npm.cmd run test:integration:safety --prefix Backend`) | Agent rerun: passed, 3 tests, 0 failures, 0 skipped; exit 0; no MongoDB connection. |
+| MongoDB-backed integration suite | Owner-reported: 12 tests passed, 0 failed/skipped/cancelled, approximately 10.56 seconds against Atlas `redfriends_test_atlas_01`; owner reports authenticated role was `readWrite` restricted to that database. Not rerun by this agent. |
+| Backend `node --check` | Agent rerun: passed for all 29 JavaScript/CommonJS files under `Backend`, excluding dependencies; exit 0. |
+| Backend and frontend full/production npm audits | Agent rerun: all four commands passed with 0 vulnerabilities; exit 0 for each. |
+| Frontend `npm.cmd run lint --prefix Frontend` | Agent rerun passed; exit 0. Frontend application source was not modified. |
+| Frontend `npm.cmd run build --prefix Frontend` | Agent rerun passed; Vite 7.3.8 built the production bundle; exit 0. |
+| `git diff --check HEAD` | Agent rerun passed; exit 0. |
+| Bruno collection validation | Not run; no Bruno CLI validation was available. Requests were revised for the new contract and environment variables. |
+| MongoDB connectivity/writes | Owner reports the integration suite ran only against the approved isolated test database; this agent did not connect to MongoDB or the original Capstone database. |
 
-- `Backend/package.json` defines only `test`, which deliberately prints “Error: no test specified” and exits with status 1.
-- There are no backend `start` or `dev` npm scripts.
-- The server entry file is `Backend/src/server.js`; direct execution would attempt a MongoDB connection and start listening on port `8000`. **Do not run it until `DB_URL` has been explicitly confirmed as an isolated development database.**
+## Known blockers and limitations
 
-### Frontend
-
-Defined in `Frontend/package.json`:
-
-- `npm run dev` — Vite development server.
-- `npm run build` — production build.
-- `npm run lint` — ESLint.
-- `npm run preview` — preview a built bundle.
-
-## Validation results
-
-| Check | Result | Details |
-|---|---|---|
-| Branch and worktree inspection | **Passed** | Branch is `chore/project-audit`; worktree was clean before documentation changes. |
-| Tracked files and ignore rules | **Passed with finding** | Tracked `Backend/.env` found; no tracked build output or dependency directory found. See repository state above. |
-| Node version | **Passed** | `node --version` returned `v25.2.1`. |
-| npm version | **Passed with invocation note** | `npm --version` was blocked by the PowerShell script execution policy; `npm.cmd --version` returned `11.6.2`. |
-| Backend JavaScript syntax | **Passed** | `node --check` completed successfully for all 15 `.js` files under `Backend/src`. This did not execute the server or connect to MongoDB. |
-| Frontend lint | **Skipped** | Dependencies are absent; lint was not run and dependencies were not installed. |
-| Frontend build | **Skipped** | Dependencies are absent; build was not run and dependencies were not installed. |
-| Backend tests | **Skipped** | No backend test suite exists; the configured test script is a failing placeholder. |
-| MongoDB connectivity or writes | **Not performed** | No connection or database operation was attempted. |
-
-After dependencies are installed, the frontend checks can be run with:
-
-```powershell
-npm.cmd run lint --prefix Frontend
-npm.cmd run build --prefix Frontend
-```
-
-## Environment and safe local development
-
-The backend reads `DB_URL` and `JWT_SECRETKEY`. This audit intentionally records names only. Do not copy secret values into source control, issue comments, terminal transcripts, or Bruno request files.
-
-Safe sequence for local setup:
-
-1. Confirm with the database owner that the MongoDB instance is isolated development data before configuring `DB_URL`. Do not point the app at production or shared data.
-2. Rotate any valid credentials represented by the tracked `Backend/.env`; repository tracking makes their exposure a concern. Remove the file from version control in a separately reviewed change and keep only a local, ignored environment file.
-3. Install dependencies from the existing lockfiles using the `npm.cmd ci` commands above; do not upgrade packages as part of this baseline.
-4. Run frontend lint and build. For backend execution, wait until the connection/authentication startup issues in `PROJECT_AUDIT.md` are addressed and a confirmed isolated database is configured.
-5. Do not use the current Bruno sample IDs or credential-like sample values against a shared or production service.
-
-## Known blockers
-
-- Dependencies are not installed; frontend lint/build results are unavailable until installation.
-- The tracked backend environment file requires credential exposure review and remediation.
-- Backend has no usable start/dev script or real test suite.
-- Backend startup does not wait for MongoDB and currently listens even after connection failure.
-- Query-string JWT handling, unprotected mutation routes, missing ownership enforcement, and password-hash response exposure make the current API unsafe for production use.
-- Frontend is still the Vite starter and does not provide application functionality.
+- Node 24 itself was not installed or used; compatibility is based on locked package engine declarations. The current runtime is Node 25.
+- `npm ci` passed against the final Phase 1 lockfiles; Phase 1.1 full and production-only audits report zero vulnerabilities for both projects.
+- The owner-reported MongoDB integration run does not replace deployment, load, or security penetration testing. See `docs/DATABASE_TESTING.md` for exact scope and a read-only cleanup verification command.
+- Local credentials may have been historically exposed because `Backend/.env` was tracked. Rotation is an owner/provider action; no history rewrite or automatic rotation was done.
+- Legacy plaintext passwords or data outside the new validation rules need a separately reviewed migration. No existing records were inspected or modified.
+- Frontend remains the starter interface; no frontend source changes were made.
+- In-memory rate limiting is per process, not distributed across multiple service instances.
+- Donor uniqueness remains application-level and can race on concurrent requests; adding a unique index requires duplicate-data review and a migration plan.

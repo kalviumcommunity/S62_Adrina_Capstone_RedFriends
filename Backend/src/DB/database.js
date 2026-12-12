@@ -1,16 +1,26 @@
-// const mongoose= require('mongoose')
-// require('dotenv').config()
+const mongoose = require('mongoose');
 
-// const connectDB= async()=>{
-//     try{
-//         // console.log("DB_URL:", process.env.DB_URL);
-//         mongoose.connect(process.env.DB_URL)
-//         .then(()=>console.log("Database connected"))
-//     }
-//     catch(err){
-//     console.error("Connection failed",err)
+let connectionPromise;
 
-//     }
-// }
+const connectDB = async (uri) => {
+    if (mongoose.connection.readyState === 1) return mongoose.connection;
+    if (connectionPromise) return connectionPromise;
 
-// module.exports=connectDB;
+    connectionPromise = mongoose.connect(uri)
+        .then(() => mongoose.connection)
+        .catch((error) => {
+            connectionPromise = undefined;
+            throw error;
+        });
+
+    return connectionPromise;
+};
+
+const disconnectDB = async () => {
+    if (mongoose.connection.readyState !== 0) {
+        await mongoose.disconnect();
+    }
+    connectionPromise = undefined;
+};
+
+module.exports = { connectDB, disconnectDB };

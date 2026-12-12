@@ -5,7 +5,11 @@ meta {
 }
 
 get {
-  url: http://localhost:8000/api/campaigns/67ce72792a3caa9aa8a7ddc1
+  url: {{baseUrl}}/api/campaigns/{{campaignId}}
   body: none
   auth: inherit
+}
+
+headers {
+  Authorization: Bearer {{token}}
 }

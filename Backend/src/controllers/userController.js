@@ -1,111 +1,102 @@
-const mongoose = require('mongoose');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const UserModel = require('../model/User');
-require('dotenv').config()
-const jwt=require('jsonwebtoken')
+const AppError = require('../utils/AppError');
+const {
+    assertAllowedFields,
+    readBloodGroup,
+    readEmail,
+    readObjectId,
+    readPassword,
+    readPhone,
+    readString,
+} = require('../utils/validation');
 
-const bcrypt=require('bcryptjs')
-const cookieParser=require('cookie-parser')
-    const getAllUsers=async (req, res) => {
-        try {
-            const users = await UserModel.find();
-            res.status(200).json(users);
-        } catch (error) {
-            res.status(500).json({ message: error.message });
-        }
-    }
+const publicUser = (user) => ({
+    id: user._id.toString(),
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    bloodGroup: user.bloodGroup,
+    location: user.location,
+    isDonor: user.isDonor,
+});
 
-    const getUserById=async (req, res) => {
-        const { id } = req.params;
-        try {
-            if (!mongoose.Types.ObjectId.isValid(id)) {
-                return res.status(400).send({ message: 'Send valid user ID' });
-            }
-
-            const user = await UserModel.findById(id);
-            if (!user) return res.status(404).json({ message: 'User not found' });
-
-            res.status(200).json(user);
-        } catch (error) {
-            res.status(500).json({ message: error.message });
-        }
-    }
-    
-const signup = async (req, res) => {
-    try {
-        const { name, email, password, phone, bloodGroup, location, isDonor } = req.body;
-    
-            
-        const existingUser = await UserModel.findOne({ email });
-        if (existingUser) {
-            return res.status(400).json({ message: 'Email already in use, try loggin in' });
-        }
-    
-        const hashedPassword= await bcrypt.hash(password,10);    
-        const newUser = new UserModel({
-            name,
-            email,
-            password:hashedPassword,
-            phone,
-            bloodGroup,
-            location,
-            isDonor
-        });
-    
-        await newUser.save();
-        return res.status(201).json({ message: 'User registered successfully', user: newUser });
-
-    } catch (error) {
-        return res.status(500).json({ message: error.message });
-    }
+const getCurrentUser = async (req, res) => {
+    const user = await UserModel.findById(req.user.id);
+    if (!user) throw new AppError(404, 'NOT_FOUND', 'User not found');
+    return res.status(200).json({ user: publicUser(user) });
 };
 
-
-const login = async(req,res)=>{
-    try{
-
-        const {email,password}= req.body;
-        const user = await UserModel.findOne({email});
-        if(!user){
-            return res.status(400).json({message:'Invalid email or password'})
-        }
-    
-        const isMatch= await bcrypt.compare(password,user.password);
-        if(!isMatch){
-            return res.status(400).json({message:'Invalid email or password'})
-        }
-        
-        const token = jwt.sign({userId: user._id,email:user.email},process.env.JWT_SECRETKEY,{expiresIn:'1h'})
-
-        res.status(200).cookie('token',token).json({ message: 'Login successful', token });
+const getUserById = async (req, res) => {
+    readObjectId(req.params.id, 'user ID');
+    if (req.params.id !== req.user.id) {
+        throw new AppError(403, 'FORBIDDEN', 'You may only access your own profile');
     }
-    catch (error) {
-        res.status(500).json({ message: error.message });
-}
-}
+    return getCurrentUser(req, res);
+};
 
+const signup = async (req, res) => {
+    assertAllowedFields(req.body, ['name', 'email', 'password', 'phone', 'bloodGroup', 'location', 'isDonor']);
+    const name = readString(req.body.name, 'name', { required: true, max: 100 });
+    const email = readEmail(req.body.email);
+    const password = readPassword(req.body.password);
+    const phone = readPhone(req.body.phone);
+    const bloodGroup = readBloodGroup(req.body.bloodGroup);
+    const location = req.body.location === undefined
+        ? undefined
+        : readString(req.body.location, 'location', { max: 200 });
+    if (req.body.isDonor !== undefined && typeof req.body.isDonor !== 'boolean') {
+        throw new AppError(400, 'VALIDATION_ERROR', 'isDonor must be a boolean');
+    }
 
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const user = await UserModel.create({
+        name, email, password: hashedPassword, phone, bloodGroup, location,
+        ...(req.body.isDonor === undefined ? {} : { isDonor: req.body.isDonor }),
+    });
+
+    return res.status(201).json({ message: 'User registered successfully', user: publicUser(user) });
+};
+
+const login = async (req, res) => {
+    assertAllowedFields(req.body, ['email', 'password']);
+    const email = readEmail(req.body.email);
+    if (typeof req.body.password !== 'string' || !req.body.password.length) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Password is required');
+    }
+    const user = await UserModel.findOne({ email }).select('+password');
+    const isMatch = user && await bcrypt.compare(req.body.password, user.password);
+    if (!isMatch) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Invalid email or password');
+    }
+
+    const token = jwt.sign(
+        { userId: user._id.toString() },
+        req.app.locals.config.JWT_SECRETKEY,
+        { expiresIn: '1h', algorithm: 'HS256' },
+    );
+    return res.status(200).json({ message: 'Login successful', token, user: publicUser(user) });
+};
 
 const updateUser = async (req, res) => {
-    const { id } = req.params;
-    const { name, email, password, phone, location, isDonor } = req.body;
-
-    try {
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            return res.status(400).json({ message: 'Invalid user ID' });
-        }
-
-        const updatedUser = await UserModel.findByIdAndUpdate(
-            id,
-            { name, email, password, phone, location, isDonor },
-            { new: true, runValidators: true }
-        );
-
-        if (!updatedUser) return res.status(404).json({ message: 'User not found' });
-
-        res.status(200).json({ message: 'User updated successfully', user: updatedUser });
-    } catch (error) {
-        res.status(500).json({ message: error.message });
+    readObjectId(req.params.id, 'user ID');
+    if (req.params.id !== req.user.id) {
+        throw new AppError(403, 'FORBIDDEN', 'You may only update your own profile');
     }
+    assertAllowedFields(req.body, ['name', 'phone', 'bloodGroup', 'location']);
+
+    const updates = {};
+    if (req.body.name !== undefined) updates.name = readString(req.body.name, 'name', { required: true, max: 100 });
+    if (req.body.phone !== undefined) updates.phone = readPhone(req.body.phone);
+    if (req.body.bloodGroup !== undefined) updates.bloodGroup = readBloodGroup(req.body.bloodGroup);
+    if (req.body.location !== undefined) updates.location = readString(req.body.location, 'location', { max: 200 });
+
+    const user = await UserModel.findByIdAndUpdate(req.user.id, updates, {
+        new: true, runValidators: true, context: 'query',
+    });
+    if (!user) throw new AppError(404, 'NOT_FOUND', 'User not found');
+    return res.status(200).json({ message: 'User updated successfully', user: publicUser(user) });
 };
 
-module.exports = {getUserById,getAllUsers,signup,login,updateUser};
+module.exports = { getCurrentUser, getUserById, signup, login, updateUser };

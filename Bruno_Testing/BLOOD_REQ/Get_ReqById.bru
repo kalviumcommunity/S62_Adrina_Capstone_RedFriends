@@ -5,7 +5,11 @@ meta {
 }
 
 get {
-  url: http://localhost:8000/api/requests/67ce74ff2a3caa9aa8a7ddc6
+  url: {{baseUrl}}/api/requests/{{requestId}}
   body: none
   auth: inherit
+}
+
+headers {
+  Authorization: Bearer {{token}}
 }

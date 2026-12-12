@@ -5,18 +5,21 @@ meta {
 }
 
 post {
-  url: http://localhost:8000/api/campaigns/create-campaign
+  url: {{baseUrl}}/api/campaigns/create-campaign
   body: json
   auth: inherit
 }
 
 body:json {
   {
-    "title": "Blood Donation Drive",
-    "date": "2025-03-21T10:00:00.000Z",
-    "location": "PRS, Trivandrum",
-    "organizer": "67ce70de2a3caa9aa8a7ddbe",
-    "description": "Donate Blood ! Save Life",
-    "number":9090909090
+    "title": "Local Test Blood Drive",
+    "date": "2027-03-21T10:00:00.000Z",
+    "location": "Local Test Venue",
+    "description": "Synthetic local API test data",
+    "number": 5550100
   }
+}
+
+headers {
+  Authorization: Bearer {{token}}
 }

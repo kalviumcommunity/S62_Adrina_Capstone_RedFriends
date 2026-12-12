@@ -1,12 +1,24 @@
 const express = require('express');
-const router = express.Router();
-const {getAllUsers,getUserById,signup,login,updateUser} = require('../controllers/userController');
+const authMiddleware = require('../Middlewares/authMiddleware');
+const asyncHandler = require('../utils/asyncHandler');
+const {
+    getCurrentUser,
+    getUserById,
+    signup,
+    login,
+    updateUser,
+} = require('../controllers/userController');
 
+const createUserRoutes = ({ authLimiter }) => {
+    const router = express.Router();
 
-router.get('/',getAllUsers);
-router.get('/:id', getUserById);
-router.post('/signup',signup);
-router.post('/login',login);
-router.put('/update-user/:id', updateUser); 
+    router.post('/signup', authLimiter, asyncHandler(signup));
+    router.post('/login', authLimiter, asyncHandler(login));
+    router.get('/me', authMiddleware, asyncHandler(getCurrentUser));
+    router.get('/:id', authMiddleware, asyncHandler(getUserById));
+    router.put('/update-user/:id', authMiddleware, asyncHandler(updateUser));
 
-module.exports = router;
+    return router;
+};
+
+module.exports = createUserRoutes;
